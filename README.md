@@ -2,6 +2,16 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+Create your local environment file first:
+
+```bash
+cp .env.example .env.local
+```
+
+If you use the local Docker database, the same values can also be copied to `.env` for Docker Compose.
+
+The application uses OpenRouter for both chat and embeddings. Configure `OPENROUTER_API_KEY`, `OPENROUTER_CHAT_MODEL` and `OPENROUTER_EMBEDDING_MODEL` in `.env.local`. The stored vector size is controlled by `EMBEDDING_DIM` and must match the pgvector schema.
+
 First, run the development server:
 
 ```bash

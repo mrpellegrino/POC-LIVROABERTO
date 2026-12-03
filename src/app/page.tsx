@@ -1,65 +1,135 @@
-import Image from "next/image";
+'use client'
 
-export default function Home() {
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { BookCard } from '@/components/book-card'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { getBooks, createSession } from '@/app/actions'
+import type { Book } from '@/lib/types'
+import { ArrowRight, BookOpen, Sparkles } from 'lucide-react'
+
+export default function HomePage() {
+  const router = useRouter()
+  const [alunoNome, setAlunoNome] = useState('')
+  const [books, setBooks] = useState<Book[]>([])
+  const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
+  const [loadingBooks, setLoadingBooks] = useState(true)
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    async function loadBooks() {
+      setLoadingBooks(true)
+      try {
+        const booksData = await getBooks()
+        setBooks((booksData as any) ?? [])
+      } catch (booksError: any) {
+        setError(booksError.message)
+      }
+
+      setLoadingBooks(false)
+    }
+
+    loadBooks()
+  }, [])
+
+  async function startSession() {
+    if (!alunoNome.trim()) {
+      setError('Informe o nome do aluno.')
+      return
+    }
+
+    if (!selectedBookId) {
+      setError('Selecione um livro.')
+      return
+    }
+
+    setError(null)
+    setStarting(true)
+
+    const { data, error: sessionError } = await createSession(alunoNome.trim(), selectedBookId)
+
+    setStarting(false)
+
+    if (sessionError || !data) {
+      setError(sessionError?.message ?? 'Nao foi possivel iniciar a avaliacao.')
+      return
+    }
+
+    router.push(`/chat?sessionId=${data.id}&bookId=${selectedBookId}`)
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+    <main className="page-shell">
+      <div className="mx-auto w-full max-w-5xl space-y-10">
+        <header className="fade-up grid gap-8 md:grid-cols-[1fr_auto] md:items-end">
+          <div className="space-y-4">
+            <p className="eyebrow">LuminiAi / leitura que conversa</p>
+            <h1 className="display-serif max-w-3xl text-5xl leading-[0.95] text-primary sm:text-7xl">A leitura ganha voz.</h1>
+            <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">Uma avaliacao de leitura feita em conversa: o aluno pensa, explica e mostra o que entendeu do livro.</p>
+          </div>
+          <div className="hidden rounded-full border border-primary/15 bg-card/70 p-5 text-primary shadow-sm md:block">
+            <BookOpen className="size-12 stroke-[1.2]" />
+          </div>
+        </header>
+
+        <div className="paper-panel fade-up grid gap-8 rounded-[1.25rem] p-5 sm:p-8 md:grid-cols-[0.72fr_1.28fr]" style={{ animationDelay: '100ms' }}>
+          <div className="flex flex-col justify-between gap-8">
+            <div className="space-y-5">
+              <div className="flex size-11 items-center justify-center rounded-2xl bg-secondary text-primary"><Sparkles className="size-5" /></div>
+              <div className="space-y-2">
+                <p className="text-lg font-semibold text-primary">Comece uma nova conversa</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">Escolha o livro e converse com o avaliador sobre personagens, acontecimentos e sentidos da obra.</p>
+              </div>
+            </div>
+            <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">01 / Identificacao</p>
+          </div>
+          <div className="space-y-5">
+          <div className="space-y-2">
+            <label htmlFor="aluno_nome" className="text-sm font-medium">
+              Nome do aluno
+            </label>
+            <Input
+              id="aluno_nome"
+              placeholder="Digite o nome completo"
+              value={alunoNome}
+              onChange={event => setAlunoNome(event.target.value)}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-sm font-medium">Selecione o livro</p>
+
+            {loadingBooks ? (
+              <p className="text-sm text-muted-foreground">Carregando livros...</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {books.map(book => (
+                  <BookCard
+                    key={book.id}
+                    book={book}
+                    selected={selectedBookId === book.id}
+                    onSelect={setSelectedBookId}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <Button className="h-11 rounded-full px-5" onClick={startSession} disabled={starting || loadingBooks}>
+              {starting ? 'Iniciando...' : 'Iniciar avaliacao'} <ArrowRight className="size-4" />
+            </Button>
+            <Button variant="ghost" className="h-11 rounded-full" onClick={() => router.push('/admin')}>
+              Painel do professor
+            </Button>
+          </div>
+          </div>
         </div>
-      </main>
-    </div>
-  );
+      </div>
+    </main>
+  )
 }
