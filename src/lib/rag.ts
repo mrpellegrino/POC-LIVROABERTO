@@ -1,5 +1,5 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { embed } from 'ai'
+import { embed, embedMany } from 'ai'
 import { sql } from '@/lib/db'
 
 export type IndexProgressStage =
@@ -42,6 +42,47 @@ function embeddingModelId() {
 function embeddingDimension() {
   const parsed = Number.parseInt(process.env.EMBEDDING_DIM ?? '768', 10)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 768
+}
+
+function embeddingBatchSize() {
+  const parsed = Number.parseInt(process.env.EMBEDDING_BATCH_SIZE ?? '24', 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 24
+}
+
+function isFreeModel(modelId: string) {
+  return modelId.toLowerCase().includes(':free')
+}
+
+function embeddingBatchDelayMs(modelId: string) {
+  if (process.env.NODE_ENV === 'test') return 0
+  const envDelay = process.env.EMBEDDING_BATCH_DELAY_MS
+  if (envDelay !== undefined) {
+    const parsed = Number.parseInt(envDelay, 10)
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+  }
+  return isFreeModel(modelId) ? 3500 : 0
+}
+
+function sleep(ms: number) {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise<void>(resolve => setTimeout(resolve, ms))
+}
+
+function isDailyQuotaError(error: unknown) {
+  const text = collectErrorText(error).toLowerCase()
+  return text.includes('free-models-per-day')
+}
+
+function isPerMinuteRateLimitError(error: unknown) {
+  if (isDailyQuotaError(error)) return false
+  const text = collectErrorText(error).toLowerCase()
+  return (
+    text.includes('free-models-per-min') ||
+    text.includes('rate limit') ||
+    text.includes('statuscode\n429') ||
+    text.includes('statuscode: 429') ||
+    text.includes('"code":429')
+  )
 }
 
 function normalizeEmbeddingDimension(values: number[]): number[] {
@@ -204,6 +245,41 @@ export async function generateEmbedding(text: string): Promise<number[]> {
   return normalizeEmbeddingDimension(embedding)
 }
 
+export async function generateEmbeddingsBatch(
+  texts: string[],
+  onRateLimitWait?: (waitMs: number, attempt: number, maxAttempts: number) => Promise<void> | void,
+): Promise<number[][]> {
+  if (texts.length === 0) return []
+  assertAIConfigured()
+  const configuredModel = embeddingModelId()
+  const retryDelaysMs =
+    process.env.NODE_ENV === 'test' ? [0, 0, 0] : [15_000, 30_000, 60_000, 65_000]
+
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    try {
+      const result = await embedMany({
+        model: openRouterProvider().embeddingModel(configuredModel),
+        values: texts,
+        maxParallelCalls: 1,
+        maxRetries: 0,
+      })
+
+      return result.embeddings.map(normalizeEmbeddingDimension)
+    } catch (error) {
+      if (isPerMinuteRateLimitError(error) && attempt < retryDelaysMs.length) {
+        const waitMs = retryDelaysMs[attempt]
+        await onRateLimitWait?.(waitMs, attempt + 1, retryDelaysMs.length)
+        await sleep(waitMs)
+        continue
+      }
+
+      throw error
+    }
+  }
+
+  throw new Error('Falha ao gerar embeddings apos multiplas tentativas.')
+}
+
 async function extractPdfText(pdfBuffer: Buffer): Promise<string> {
   const modulePackage = await import('node:module')
   const createRequireFn =
@@ -308,24 +384,48 @@ export async function indexBook(
     totalChunks: textChunks.length,
   })
 
-  for (let index = 0; index < textChunks.length; index += 1) {
-    const chunk = textChunks[index]
-    let embedding: number[]
+  const batchSize = embeddingBatchSize()
+  const batchDelayMs = embeddingBatchDelayMs(embeddingModelId())
+
+  for (let start = 0; start < textChunks.length; start += batchSize) {
+    const batchChunks = textChunks.slice(start, start + batchSize)
+    const batchStartNumber = start + 1
+    const batchEndNumber = start + batchChunks.length
+    let embeddings: number[][]
 
     try {
-      embedding = await generateEmbedding(chunk)
+      embeddings = await generateEmbeddingsBatch(batchChunks, async (waitMs, attempt, maxAttempts) => {
+        const waitSeconds = Math.max(1, Math.round(waitMs / 1000))
+        const progress = 20 + (start / textChunks.length) * 70
+        await notifyProgress(onProgress, {
+          stage: 'embedding',
+          progress,
+          message: `Limite por minuto do OpenRouter atingido (lote ${batchStartNumber}-${batchEndNumber}/${textChunks.length}). Aguardando ${waitSeconds}s para tentar novamente (${attempt}/${maxAttempts})...`,
+          currentChunk: start,
+          totalChunks: textChunks.length,
+        })
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Erro desconhecido na geracao de embedding.'
-      throw new Error(`Erro ao gerar embedding do chunk ${index + 1}: ${message}`)
+      throw new Error(`Erro ao gerar embedding dos chunks ${batchStartNumber}-${batchEndNumber}: ${message}`)
     }
 
-    try {
-      await sql`INSERT INTO chunks (book_id, conteudo, embedding) VALUES (${bookId}, ${chunk}, ${toVectorLiteral(embedding)})`
-    } catch (error) {
-      throw new Error(`Erro ao inserir chunk: ${errorMessage(error)}`)
+    for (let offset = 0; offset < batchChunks.length; offset += 1) {
+      const chunk = batchChunks[offset]
+      const embedding = embeddings[offset]
+
+      if (!embedding) {
+        throw new Error(`Embedding ausente para o chunk ${start + offset + 1}.`)
+      }
+
+      try {
+        await sql`INSERT INTO chunks (book_id, conteudo, embedding) VALUES (${bookId}, ${chunk}, ${toVectorLiteral(embedding)})`
+      } catch (error) {
+        throw new Error(`Erro ao inserir chunk: ${errorMessage(error)}`)
+      }
     }
 
-    const currentChunk = index + 1
+    const currentChunk = batchEndNumber
     const progress = 20 + (currentChunk / textChunks.length) * 70
     await notifyProgress(onProgress, {
       stage: 'embedding',
@@ -334,6 +434,10 @@ export async function indexBook(
       currentChunk,
       totalChunks: textChunks.length,
     })
+
+    if (currentChunk < textChunks.length && batchDelayMs > 0) {
+      await sleep(batchDelayMs)
+    }
   }
 
   await notifyProgress(onProgress, {

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chunkText } from '@/lib/rag'
 
-const { mockSql } = vi.hoisted(() => ({
+const { mockSql, mockEmbed, mockEmbedMany } = vi.hoisted(() => ({
   mockSql: vi.fn(),
+  mockEmbed: vi.fn(),
+  mockEmbedMany: vi.fn(),
 }))
 
 vi.mock('@/lib/db', () => ({
@@ -13,12 +15,17 @@ vi.mock('ai', async importOriginal => {
   const actual = await importOriginal<typeof import('ai')>()
   return {
     ...actual,
-    embed: vi.fn().mockResolvedValue({ embedding: new Array(1536).fill(0.1) }),
+    embed: mockEmbed,
+    embedMany: mockEmbedMany,
   }
 })
 
 beforeEach(() => {
   mockSql.mockReset()
+  mockEmbed.mockReset().mockResolvedValue({ embedding: new Array(1536).fill(0.1) })
+  mockEmbedMany.mockReset().mockImplementation(async ({ values }: { values: string[] }) => ({
+    embeddings: values.map(() => new Array(1536).fill(0.1)),
+  }))
 })
 
 describe('chunkText', () => {
@@ -86,5 +93,39 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('usando SOMENTE detalhes presentes no CONTEXTO DO LIVRO')
     expect(prompt).toContain('Nao invente falas')
     expect(prompt).toContain('Nao coloque uma fala entre aspas')
+  })
+})
+
+describe('generateEmbeddingsBatch', () => {
+  it('embeds multiple chunks in a single embedMany call and normalizes dimensions', async () => {
+    const { generateEmbeddingsBatch } = await import('@/lib/rag')
+    const vectors = await generateEmbeddingsBatch(['trecho 1', 'trecho 2', 'trecho 3'])
+
+    expect(mockEmbedMany).toHaveBeenCalledOnce()
+    expect(vectors).toHaveLength(3)
+    expect(vectors[0]).toHaveLength(768)
+  })
+
+  it('retries automatically when hitting free-models-per-min rate limit', async () => {
+    mockEmbedMany
+      .mockRejectedValueOnce(new Error('Rate limit exceeded: free-models-per-min.'))
+      .mockResolvedValueOnce({ embeddings: [new Array(1024).fill(0.2), new Array(1024).fill(0.3)] })
+
+    const onWait = vi.fn()
+    const { generateEmbeddingsBatch } = await import('@/lib/rag')
+    const vectors = await generateEmbeddingsBatch(['a', 'b'], onWait)
+
+    expect(mockEmbedMany).toHaveBeenCalledTimes(2)
+    expect(onWait).toHaveBeenCalledOnce()
+    expect(vectors).toHaveLength(2)
+    expect(vectors[0]).toHaveLength(768)
+  })
+
+  it('does not retry on daily quota exhaustion (free-models-per-day)', async () => {
+    mockEmbedMany.mockRejectedValueOnce(new Error('Rate limit exceeded: free-models-per-day.'))
+
+    const { generateEmbeddingsBatch } = await import('@/lib/rag')
+    await expect(generateEmbeddingsBatch(['a'])).rejects.toThrow('free-models-per-day')
+    expect(mockEmbedMany).toHaveBeenCalledTimes(1)
   })
 })
