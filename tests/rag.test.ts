@@ -106,26 +106,11 @@ describe('generateEmbeddingsBatch', () => {
     expect(vectors[0]).toHaveLength(768)
   })
 
-  it('retries automatically when hitting free-models-per-min rate limit', async () => {
-    mockEmbedMany
-      .mockRejectedValueOnce(new Error('Rate limit exceeded: free-models-per-min.'))
-      .mockResolvedValueOnce({ embeddings: [new Array(1024).fill(0.2), new Array(1024).fill(0.3)] })
-
-    const onWait = vi.fn()
-    const { generateEmbeddingsBatch } = await import('@/lib/rag')
-    const vectors = await generateEmbeddingsBatch(['a', 'b'], onWait)
-
-    expect(mockEmbedMany).toHaveBeenCalledTimes(2)
-    expect(onWait).toHaveBeenCalledOnce()
-    expect(vectors).toHaveLength(2)
-    expect(vectors[0]).toHaveLength(768)
-  })
-
-  it('does not retry on daily quota exhaustion (free-models-per-day)', async () => {
-    mockEmbedMany.mockRejectedValueOnce(new Error('Rate limit exceeded: free-models-per-day.'))
+  it('interrupts immediately when hitting a rate limit error', async () => {
+    mockEmbedMany.mockRejectedValueOnce(new Error('Rate limit exceeded: free-models-per-min.'))
 
     const { generateEmbeddingsBatch } = await import('@/lib/rag')
-    await expect(generateEmbeddingsBatch(['a'])).rejects.toThrow('free-models-per-day')
+    await expect(generateEmbeddingsBatch(['a', 'b'])).rejects.toThrow('free-models-per-min')
     expect(mockEmbedMany).toHaveBeenCalledTimes(1)
   })
 })

@@ -44,6 +44,10 @@ function isProcessing(book: Book) {
   return book.index_status === 'processing'
 }
 
+function canResume(book: Book) {
+  return book.index_status === 'failed' && Boolean(book.storage_path)
+}
+
 export default function AdminPage() {
   const [books, setBooks] = useState<Book[]>([])
   const [rubrica, setRubrica] = useState<RubricaCriterio[]>([])
@@ -52,6 +56,7 @@ export default function AdminPage() {
   const [tituloLivro, setTituloLivro] = useState('')
   const [arquivoLivro, setArquivoLivro] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [resumingBookId, setResumingBookId] = useState<string | null>(null)
   const [deletingBookId, setDeletingBookId] = useState<string | null>(null)
   const [uploadMessage, setUploadMessage] = useState<string | null>(null)
   const [savingRubrica, setSavingRubrica] = useState(false)
@@ -66,7 +71,7 @@ export default function AdminPage() {
     () => books.filter(book => isProcessing(book)),
     [books],
   )
-  const hasRunningProcess = uploading || processingBooks.length > 0
+  const hasRunningProcess = uploading || Boolean(resumingBookId) || processingBooks.length > 0
 
   const loadBooks = useCallback(async () => {
     const response = await fetch('/api/admin/livros')
@@ -181,6 +186,39 @@ export default function AdminPage() {
     }
   }
 
+  async function handleResumeBook(book: Book) {
+    setResumingBookId(book.id)
+    setUploadMessage(null)
+
+    try {
+      void loadBooks()
+
+      const response = await fetch(`/api/admin/livros/${book.id}/retomar`, {
+        method: 'POST',
+      })
+
+      const payload = (await response.json()) as {
+        error?: string
+        chunkCount?: number
+        resumedFromChunk?: number
+      }
+
+      if (!response.ok) {
+        throw new Error(payload.error ?? 'Falha ao retomar indexacao.')
+      }
+
+      await loadBooks()
+      setUploadMessage(
+        `Retomada concluida para "${book.titulo}". ${payload.chunkCount ?? 0} chunks indexados no total.`,
+      )
+    } catch (error) {
+      await loadBooks()
+      setUploadMessage(error instanceof Error ? error.message : 'Falha ao retomar indexacao.')
+    } finally {
+      setResumingBookId(null)
+    }
+  }
+
   async function handleDeleteBook(book: Book) {
     const confirmed = window.confirm(`Excluir o livro "${book.titulo}"?`)
     if (!confirmed) return
@@ -269,7 +307,9 @@ export default function AdminPage() {
                   <p className="text-sm text-muted-foreground">
                     {uploading
                       ? 'Enviando o novo PDF e preparando a indexacao.'
-                      : `${processingBooks.length} livro(s) com indexacao em execucao.`}
+                      : resumingBookId
+                        ? 'Retomando a geracao de embeddings de onde parou.'
+                        : `${processingBooks.length} livro(s) com indexacao em execucao.`}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-sm text-muted-foreground">
@@ -361,26 +401,52 @@ export default function AdminPage() {
                     </div>
                   ) : null}
                   {book.index_status === 'failed' ? (
-                    <p className="mt-1 text-xs text-destructive">
-                      {book.index_error ?? 'Falha na indexacao'}
-                    </p>
+                    <div className="mt-1 space-y-1">
+                      <p className="text-xs text-destructive">
+                        {book.index_error ?? 'Falha na indexacao'}
+                      </p>
+                      {(book.indexed_chunks ?? 0) > 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          {book.indexed_chunks} chunks ja salvos ({progressValue(book)}%). Voce pode retomar de onde parou.
+                        </p>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
 
                 <div className="relative rounded-xl border border-dashed bg-muted/30 p-4 md:min-w-72">
                   <p className="text-sm font-medium">Status da indexacao</p>
-                  <div className="mt-3 flex items-center gap-2">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     <Badge
                       variant={statusVariant(book)}
                       className={isProcessing(book) ? 'border-primary/40 bg-primary/10 text-primary animate-pulse' : ''}
                     >
                       {statusLabel(book)}
                     </Badge>
+                    {canResume(book) ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          resumingBookId === book.id ||
+                          deletingBookId === book.id ||
+                          book.index_status === 'processing'
+                        }
+                        onClick={() => handleResumeBook(book)}
+                      >
+                        {resumingBookId === book.id ? 'Retomando...' : 'Retomar'}
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       size="sm"
                       variant="destructive"
-                      disabled={deletingBookId === book.id || book.index_status === 'processing'}
+                      disabled={
+                        deletingBookId === book.id ||
+                        resumingBookId === book.id ||
+                        book.index_status === 'processing'
+                      }
                       onClick={() => handleDeleteBook(book)}
                     >
                       {deletingBookId === book.id ? 'Excluindo...' : 'Excluir'}

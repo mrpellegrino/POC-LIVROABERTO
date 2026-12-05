@@ -9,6 +9,7 @@ export type Book = {
   index_error?: string | null
   index_started_at?: string | null
   index_finished_at?: string | null
+  indexed_chunks?: number
 }
 
 export type Session = {

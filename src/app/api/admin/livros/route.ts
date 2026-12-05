@@ -72,7 +72,27 @@ async function updateIndexProgress(
 
 export async function GET() {
   try {
-    const data = await sql`SELECT id, titulo, storage_path, indexado_em, index_status, index_progress, index_message, index_error, index_started_at, index_finished_at FROM books ORDER BY titulo`
+    const data = await sql`
+      SELECT
+        b.id,
+        b.titulo,
+        b.storage_path,
+        b.indexado_em,
+        b.index_status,
+        b.index_progress,
+        b.index_message,
+        b.index_error,
+        b.index_started_at,
+        b.index_finished_at,
+        COALESCE(c.indexed_chunks, 0)::int AS indexed_chunks
+      FROM books b
+      LEFT JOIN (
+        SELECT book_id, COUNT(*)::int AS indexed_chunks
+        FROM chunks
+        GROUP BY book_id
+      ) c ON c.book_id = b.id
+      ORDER BY b.titulo
+    `
     return NextResponse.json(data)
   } catch (error) {
     const message = errorMessage(error).toLowerCase()
@@ -219,8 +239,12 @@ export async function POST(request: NextRequest) {
     }
 
     let chunkCount = 0
+    let lastProgress = 10
+    let lastProgressMessage = 'Falha na indexacao.'
     try {
       chunkCount = await indexBook(bookId, buffer, async progress => {
+        lastProgress = progress.progress
+        lastProgressMessage = progress.message
         console.info(
           `[indexacao][${bookId}] ${progress.progress}% ${progress.message}`,
         )
@@ -238,8 +262,8 @@ export async function POST(request: NextRequest) {
       console.error(`[indexacao][${bookId}] erro: ${message}`)
       await updateIndexProgress(bookId, {
         index_status: 'failed',
-        index_progress: 0,
-        index_message: 'Falha na indexacao.',
+        index_progress: lastProgress,
+        index_message: lastProgressMessage,
         index_error: message,
         index_finished_at: new Date().toISOString(),
       })

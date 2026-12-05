@@ -68,23 +68,6 @@ function sleep(ms: number) {
   return new Promise<void>(resolve => setTimeout(resolve, ms))
 }
 
-function isDailyQuotaError(error: unknown) {
-  const text = collectErrorText(error).toLowerCase()
-  return text.includes('free-models-per-day')
-}
-
-function isPerMinuteRateLimitError(error: unknown) {
-  if (isDailyQuotaError(error)) return false
-  const text = collectErrorText(error).toLowerCase()
-  return (
-    text.includes('free-models-per-min') ||
-    text.includes('rate limit') ||
-    text.includes('statuscode\n429') ||
-    text.includes('statuscode: 429') ||
-    text.includes('"code":429')
-  )
-}
-
 function normalizeEmbeddingDimension(values: number[]): number[] {
   const target = embeddingDimension()
   if (values.length === target) return values
@@ -245,39 +228,19 @@ export async function generateEmbedding(text: string): Promise<number[]> {
   return normalizeEmbeddingDimension(embedding)
 }
 
-export async function generateEmbeddingsBatch(
-  texts: string[],
-  onRateLimitWait?: (waitMs: number, attempt: number, maxAttempts: number) => Promise<void> | void,
-): Promise<number[][]> {
+export async function generateEmbeddingsBatch(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return []
   assertAIConfigured()
   const configuredModel = embeddingModelId()
-  const retryDelaysMs =
-    process.env.NODE_ENV === 'test' ? [0, 0, 0] : [15_000, 30_000, 60_000, 65_000]
 
-  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
-    try {
-      const result = await embedMany({
-        model: openRouterProvider().embeddingModel(configuredModel),
-        values: texts,
-        maxParallelCalls: 1,
-        maxRetries: 0,
-      })
+  const result = await embedMany({
+    model: openRouterProvider().embeddingModel(configuredModel),
+    values: texts,
+    maxParallelCalls: 1,
+    maxRetries: 0,
+  })
 
-      return result.embeddings.map(normalizeEmbeddingDimension)
-    } catch (error) {
-      if (isPerMinuteRateLimitError(error) && attempt < retryDelaysMs.length) {
-        const waitMs = retryDelaysMs[attempt]
-        await onRateLimitWait?.(waitMs, attempt + 1, retryDelaysMs.length)
-        await sleep(waitMs)
-        continue
-      }
-
-      throw error
-    }
-  }
-
-  throw new Error('Falha ao gerar embeddings apos multiplas tentativas.')
+  return result.embeddings.map(normalizeEmbeddingDimension)
 }
 
 async function extractPdfText(pdfBuffer: Buffer): Promise<string> {
@@ -339,17 +302,23 @@ async function notifyProgress(
   })
 }
 
+export type IndexBookOptions = {
+  resume?: boolean
+}
+
 export async function indexBook(
   bookId: string,
   pdfBuffer: Buffer,
   onProgress?: IndexProgressCallback,
+  options?: IndexBookOptions,
 ): Promise<number> {
+  const resume = Boolean(options?.resume)
   let text = ''
 
   await notifyProgress(onProgress, {
     stage: 'extracting',
     progress: 5,
-    message: 'Extraindo texto do PDF...',
+    message: resume ? 'Carregando PDF salvo para retomada...' : 'Extraindo texto do PDF...',
   })
 
   try {
@@ -365,46 +334,54 @@ export async function indexBook(
     message: 'Dividindo o texto em trechos...',
   })
 
-  try {
-    await sql`DELETE FROM chunks WHERE book_id = ${bookId}`
-  } catch (deleteError) {
-    throw new Error(`Erro ao limpar chunks anteriores: ${errorMessage(deleteError)}`)
+  const textChunks = chunkText(text, 500, 50)
+  let startIndex = 0
+
+  if (resume) {
+    try {
+      const rows = await sql`SELECT COUNT(*)::int AS count FROM chunks WHERE book_id = ${bookId}`
+      const existingCount = Number(rows[0]?.count ?? 0)
+      startIndex = Number.isFinite(existingCount)
+        ? Math.min(Math.max(existingCount, 0), textChunks.length)
+        : 0
+    } catch (countError) {
+      throw new Error(`Erro ao consultar chunks ja indexados: ${errorMessage(countError)}`)
+    }
+  } else {
+    try {
+      await sql`DELETE FROM chunks WHERE book_id = ${bookId}`
+    } catch (deleteError) {
+      throw new Error(`Erro ao limpar chunks anteriores: ${errorMessage(deleteError)}`)
+    }
   }
 
-  const textChunks = chunkText(text, 500, 50)
+  const initialProgress =
+    textChunks.length > 0 ? 20 + (startIndex / textChunks.length) * 70 : 90
 
   await notifyProgress(onProgress, {
     stage: 'embedding',
-    progress: textChunks.length > 0 ? 20 : 90,
+    progress: initialProgress,
     message:
       textChunks.length > 0
-        ? `Gerando embeddings (0/${textChunks.length})...`
+        ? startIndex > 0
+          ? `Retomando embeddings (${startIndex}/${textChunks.length})...`
+          : `Gerando embeddings (0/${textChunks.length})...`
         : 'PDF sem texto detectavel para indexacao.',
-    currentChunk: 0,
+    currentChunk: startIndex,
     totalChunks: textChunks.length,
   })
 
   const batchSize = embeddingBatchSize()
   const batchDelayMs = embeddingBatchDelayMs(embeddingModelId())
 
-  for (let start = 0; start < textChunks.length; start += batchSize) {
+  for (let start = startIndex; start < textChunks.length; start += batchSize) {
     const batchChunks = textChunks.slice(start, start + batchSize)
     const batchStartNumber = start + 1
     const batchEndNumber = start + batchChunks.length
     let embeddings: number[][]
 
     try {
-      embeddings = await generateEmbeddingsBatch(batchChunks, async (waitMs, attempt, maxAttempts) => {
-        const waitSeconds = Math.max(1, Math.round(waitMs / 1000))
-        const progress = 20 + (start / textChunks.length) * 70
-        await notifyProgress(onProgress, {
-          stage: 'embedding',
-          progress,
-          message: `Limite por minuto do OpenRouter atingido (lote ${batchStartNumber}-${batchEndNumber}/${textChunks.length}). Aguardando ${waitSeconds}s para tentar novamente (${attempt}/${maxAttempts})...`,
-          currentChunk: start,
-          totalChunks: textChunks.length,
-        })
-      })
+      embeddings = await generateEmbeddingsBatch(batchChunks)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Erro desconhecido na geracao de embedding.'
       throw new Error(`Erro ao gerar embedding dos chunks ${batchStartNumber}-${batchEndNumber}: ${message}`)
