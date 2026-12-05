@@ -2,10 +2,16 @@ create extension if not exists pgcrypto;
 create extension if not exists vector;
 
 create table if not exists books (
-  id           uuid primary key default gen_random_uuid(),
-  titulo       text not null,
-  storage_path text,
-  indexado_em  timestamptz
+  id                uuid primary key default gen_random_uuid(),
+  titulo            text not null,
+  storage_path      text,
+  indexado_em       timestamptz,
+  index_status      text not null default 'idle',
+  index_progress    int not null default 0,
+  index_message     text,
+  index_error       text,
+  index_started_at  timestamptz,
+  index_finished_at timestamptz
 );
 
 create table if not exists chunks (
@@ -14,6 +20,9 @@ create table if not exists chunks (
   conteudo  text not null,
   embedding vector(768)
 );
+
+create index if not exists chunks_book_id_idx
+  on chunks (book_id);
 
 create index if not exists chunks_embedding_hnsw_idx
   on chunks using hnsw (embedding vector_cosine_ops);
@@ -34,6 +43,9 @@ create table if not exists messages (
   created_at timestamptz default now()
 );
 
+create index if not exists messages_session_id_created_at_idx
+  on messages (session_id, created_at);
+
 create table if not exists rubrica_criterios (
   id    uuid primary key default gen_random_uuid(),
   chave text not null unique,
@@ -49,10 +61,7 @@ create table if not exists diagnosticos (
   score_por_criterio jsonb,
   parecer            text,
   evidencias         jsonb,
+  dicas_revisao      jsonb not null default '[]'::jsonb,
   baixa_confianca    boolean default false,
   created_at         timestamptz default now()
 );
-
-insert into storage.buckets (id, name, public)
-values ('livros', 'livros', false)
-on conflict (id) do nothing;

@@ -1,8 +1,15 @@
-insert into books (titulo)
-values
-  ('O Hobbit'),
-  ('Reinacoes de Narizinho')
-on conflict do nothing;
+insert into books (titulo, index_message)
+select v.titulo, 'Aguardando upload do PDF.'
+from (
+  values
+    ('O Hobbit'),
+    ('Reinacoes de Narizinho')
+) as v(titulo)
+where not exists (
+  select 1
+  from books b
+  where b.titulo = v.titulo
+);
 
 insert into rubrica_criterios (chave, label, peso, ordem)
 values
