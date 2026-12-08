@@ -1,6 +1,8 @@
-  'use client'
+'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { ArrowLeft } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -49,6 +51,7 @@ function canResume(book: Book) {
 }
 
 export default function AdminPage() {
+  const router = useRouter()
   const [books, setBooks] = useState<Book[]>([])
   const [rubrica, setRubrica] = useState<RubricaCriterio[]>([])
   const [diagnosticos, setDiagnosticos] = useState<DiagnosticoRow[]>([])
@@ -275,10 +278,21 @@ export default function AdminPage() {
 
   return (
     <main className="page-shell mx-auto max-w-5xl space-y-7">
-      <header className="space-y-3">
-        <p className="eyebrow">LuminiAi / visao docente</p>
-        <h1 className="display-serif text-4xl text-primary sm:text-5xl">Painel do professor</h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">Organize os livros, ajuste a rubrica e acompanhe os diagnosticos de leitura da turma.</p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-3">
+          <p className="eyebrow">LuminiAi / visao docente</p>
+          <h1 className="display-serif text-4xl text-primary sm:text-5xl">Painel do professor</h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">Organize os livros, ajuste a rubrica e acompanhe os diagnosticos de leitura da turma.</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 rounded-full px-4"
+          onClick={() => router.push('/')}
+        >
+          <ArrowLeft className="size-4" />
+          Voltar para a home
+        </Button>
       </header>
 
       {loadError ? (
