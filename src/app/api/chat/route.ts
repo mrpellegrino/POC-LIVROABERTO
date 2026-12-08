@@ -2,12 +2,16 @@ import { NextResponse } from 'next/server'
 import { convertToModelMessages, streamText, type UIMessage } from 'ai'
 import { z } from 'zod'
 import {
-  buildSystemPrompt,
   formatAIErrorMessage,
   getChatModel,
   isAIRateLimitError,
   retrieveContext,
 } from '@/lib/rag'
+import {
+  buildChatRetrievalQueryPrompt,
+  buildChatSystemPrompt,
+  getChatInitialMessage,
+} from '@/prompts'
 import { sql } from '@/lib/db'
 
 const EVALUATION_DONE_TOKEN = '[AVALIACAO_CONCLUIDA]'
@@ -43,17 +47,11 @@ function buildChatRetrievalQuery(bookTitulo: string, messages: UIMessage[], late
     .filter(line => line.trim().length > 0)
     .join('\n')
 
-  if (recentTranscript) {
-    return `Livro: ${bookTitulo}
-Ultima resposta do aluno: ${latestUserText || 'sem resposta textual'}
-Historico recente da avaliacao:
-${recentTranscript}
-
-Recupere trechos do livro que ajudem a avaliar a ultima resposta e a formular a proxima pergunta com base factual.`
-  }
-
-  return `Livro: ${bookTitulo}
-Recupere uma cena concreta do livro para iniciar uma avaliacao de leitura com pergunta factual baseada no texto.`
+  return buildChatRetrievalQueryPrompt({
+    bookTitulo,
+    latestUserText,
+    recentTranscript,
+  })
 }
 
 async function appendMessageIfChanged(sessionId: string, role: 'user' | 'assistant', conteudo: string) {
@@ -139,7 +137,7 @@ export async function POST(request: Request) {
             {
               id: 'init',
               role: 'user',
-              parts: [{ type: 'text', text: 'Inicie a avaliacao agora.' }],
+              parts: [{ type: 'text', text: getChatInitialMessage() }],
             } satisfies UIMessage,
           ]
 
@@ -147,7 +145,7 @@ export async function POST(request: Request) {
 
     const result = streamText({
       model: getChatModel(),
-      system: buildSystemPrompt(book.titulo, session.aluno_nome, context),
+      system: buildChatSystemPrompt(book.titulo, session.aluno_nome, context),
       messages: modelMessages,
       temperature: 0.4,
       maxRetries: 0,

@@ -5,6 +5,7 @@ import { buildImprovementAreas, calculateScoreTotal } from '@/lib/scoring'
 import { formatAIErrorMessage, getChatModel, isAIRateLimitError, retrieveContext } from '@/lib/rag'
 import { sql } from '@/lib/db'
 import type { RubricaCriterio, ScorePorCriterio, StudyTip } from '@/lib/types'
+import { buildEvaluateCriterionPrompt, buildResumoDiagnosticoPrompt } from '@/prompts'
 
 const bodySchema = z.object({
   sessionId: z.string().uuid(),
@@ -29,30 +30,6 @@ const resumoDiagnosticoSchema = z.object({
   parecer: z.string().min(40),
   dicas_revisao: z.array(dicaRevisaoSchema).min(2).max(4),
 })
-
-const RUBRICA_GUIDE: Record<string, string> = {
-  factual:
-    'Verifique lembranca correta de eventos, locais, objetos e acontecimentos do enredo. Desconte respostas guiadas por pistas muito explicitas do avaliador.',
-  personagens:
-    'Avalie compreensao de personagens, papeis, motivacoes, conflitos e transformacoes. Considere se o aluno explica por que os personagens agem como agem.',
-  interpretacao:
-    'Avalie leitura interpretativa: temas, simbolos, desenvolvimento do protagonista, sentido dos acontecimentos e inferencias alem do literal.',
-  consistencia:
-    'Avalie se o aluno se contradiz, se corrige, se mantem uma linha coerente e se sustenta respostas ao longo da conversa.',
-  especificidade:
-    'Avalie riqueza de detalhes, exemplos concretos, referencias a cenas, objetos, falas, estrategias ou passagens do livro.',
-}
-
-const SCORE_GUIDE = `Use esta escala com rigor:
-- 0 a 2: quase nenhuma evidencia do criterio ou respostas predominantemente erradas
-- 3 a 4: evidencia fraca, superficial ou muito dependente de pistas
-- 5 a 6: evidencia parcial, com acertos relevantes e algumas lacunas
-- 7 a 8: evidencia boa e consistente, com poucos erros
-- 9 a 10: dominio forte, preciso e bem sustentado
-
-Nao use a mesma nota em todos os criterios por conveniencia.
-Nao zere um criterio se houver evidencia real, mesmo parcial.
-Considere apenas o que o aluno demonstrou nas proprias respostas. Se o aluno acertou so depois de uma dica quase pronta, reduza a nota.`
 
 const REVIEW_ANCHORS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /gollum|golum/i, label: 'o encontro com Gollum nas cavernas' },
@@ -237,31 +214,11 @@ async function evaluateCriterion(
       model: getChatModel(),
       schema: criterioAvaliacaoSchema,
       maxRetries: 0,
-      prompt: `Voce e um avaliador pedagogico rigoroso.
-
-Avalie APENAS este criterio da leitura:
-- Chave: ${criterio.chave}
-- Nome: ${criterio.label}
-- Peso: ${criterio.peso}%
-- Orientacao: ${RUBRICA_GUIDE[criterio.chave] ?? criterio.label}
-
-${SCORE_GUIDE}
-
-CONTEXTO DO LIVRO RECUPERADO POR EMBEDDING:
-${bookContext || 'Contexto do livro nao disponivel nesta avaliacao.'}
-
-TRANSCRICAO DA AVALIACAO:
-${transcript}
-
-Retorne:
-- score: nota de 0 a 10 para ESTE criterio
-- evidencias: 1 a 3 trechos curtos do aluno que sustentam a nota
-- analise: 2 a 4 frases explicando acertos, lacunas e por que a nota faz sentido
-
-Se o aluno mostrar dominio parcial, use nota intermediaria.
-Se o aluno demonstrar boa compreensao com algumas falhas, use 6, 7 ou 8 conforme o caso.
-Use o contexto do livro como referencia factual, mas avalie apenas o que o aluno demonstrou na transcricao.
-Nao copie o parecer geral. Seja especifico deste criterio.`,
+      prompt: buildEvaluateCriterionPrompt({
+        criterio,
+        transcript,
+        bookContext,
+      }),
     })
 
     return {
@@ -305,37 +262,14 @@ async function generateResumoDiagnostico(
       model: getChatModel(),
       schema: resumoDiagnosticoSchema,
       maxRetries: 0,
-      prompt: `Escreva um parecer docente honesto e objetivo sobre uma avaliacao de leitura e gere dicas de revisao realmente uteis.
-
-Regras:
-- sintetize pontos fortes reais
-- destaque lacunas reais sem exagero
-- explique o desempenho geral com base nas rubricas
-- nao diga que o aluno foi excelente se houver criterios medianos
-- nao diga que foi ruim se as respostas mostram boa leitura
-- as dicas precisam ser concretas, com cenas, eventos ou trechos do livro para rever
-- nao repita a mesma ideia em varias dicas
-- nao use frases genericas como "melhorar interpretacao" sem dizer o que revisar
-- se houver confusao entre personagens ou eventos, diga isso de forma direta
-- use o contexto recuperado do livro para ancorar as dicas de revisao
-- tom profissional, claro e pedagogico
-
-Score total: ${scoreTotal}/10
-
-RUBRICAS:
-${criteriaSummary}
-
-PONTOS DE MELHORIA PRIORITARIOS:
-${improvementSummary}
-
-EVENTOS OU TRECHOS PARA REVISAO:
-${reviewAnchors.map(anchor => `- ${anchor}`).join('\n')}
-
-CONTEXTO DO LIVRO RECUPERADO POR EMBEDDING:
-${bookContext || 'Contexto do livro nao disponivel nesta avaliacao.'}
-
-TRANSCRICAO:
-${transcript}`,
+      prompt: buildResumoDiagnosticoPrompt({
+        scoreTotal,
+        criteriaSummary,
+        improvementSummary,
+        reviewAnchors,
+        bookContext,
+        transcript,
+      }),
     })
 
     return {

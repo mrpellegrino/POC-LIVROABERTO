@@ -1,4 +1,5 @@
 import type { ImprovementArea, RubricaCriterio, ScorePorCriterio } from '@/lib/types'
+import { getImprovementGuidanceMap } from '@/prompts'
 
 function clampScore(score: number): number {
   if (Number.isNaN(score)) return 0
@@ -22,24 +23,13 @@ export function calculateScoreTotal(
   return Number(weightedSum.toFixed(2))
 }
 
-const IMPROVEMENT_GUIDANCE: Record<string, string> = {
-  factual:
-    'Reforce a lembranca de eventos centrais, personagens e objetos do enredo com exemplos diretos do livro.',
-  personagens:
-    'Aprofunde motivacoes, conflitos e transformacoes dos personagens, explicando por que eles agem como agem.',
-  interpretacao:
-    'Va alem do literal e explicite o sentido dos acontecimentos, simbolos e escolhas narrativas.',
-  consistencia:
-    'Mantenha a linha de raciocinio ao longo das respostas e evite contradições entre uma fala e outra.',
-  especificidade:
-    'Traga mais detalhes concretos de cenas, falas e situacoes para sustentar melhor suas respostas.',
-}
-
 export function buildImprovementAreas(
   criterios: RubricaCriterio[],
   scorePorCriterio: Record<string, ScorePorCriterio>,
   limit = 3,
 ): ImprovementArea[] {
+  const improvementGuidance = getImprovementGuidanceMap()
+
   return criterios
     .map(criterio => {
       const score = scorePorCriterio[criterio.chave]?.score ?? 0
@@ -48,7 +38,7 @@ export function buildImprovementAreas(
         label: criterio.label,
         score,
         peso: criterio.peso,
-        orientacao: IMPROVEMENT_GUIDANCE[criterio.chave] ?? criterio.label,
+        orientacao: improvementGuidance[criterio.chave] ?? criterio.label,
         analise: scorePorCriterio[criterio.chave]?.analise,
       }
     })

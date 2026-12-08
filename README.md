@@ -32,6 +32,9 @@ O projeto é uma aplicação **fullstack monolítica em Next.js (App Router)** �
 │       ├── 01_schema.sql          # Extensões (pgcrypto, vector), tabelas e índice HNSW
 │       ├── 02_functions.sql       # Função match_chunks para busca vetorial
 │       └── 03_seed.sql            # Livros de exemplo e critérios iniciais da rubrica
+├── prompts/
+│   ├── chat/                      # Prompts do avaliador no chat e consultas RAG (.md)
+│   └── diagnostico/               # Prompts de avaliação, parecer e guias de rubrica (.md)
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx               # Tela inicial do aluno (seleção de livro e início da sessão)
@@ -47,9 +50,10 @@ O projeto é uma aplicação **fullstack monolítica em Next.js (App Router)** �
 │   ├── components/                # Componentes de interface (chat, book-card, score-bar, ui/)
 │   ├── lib/
 │   │   ├── db.ts                  # Pool de conexão PostgreSQL
-│   │   ├── rag.ts                 # Chunking, embeddings em lote, indexação/retomada e prompt RAG
+│   │   ├── rag.ts                 # Chunking, embeddings em lote e indexação/retomada RAG
 │   │   ├── scoring.ts             # Cálculo ponderado pela rubrica e áreas de melhoria
 │   │   └── types.ts               # Tipagens compartilhadas
+│   ├── prompts/                   # Loader tipado e builders que carregam os arquivos em prompts/
 │   └── usecases/
 │       └── resume-book-indexing.usecase.ts # Caso de uso de retomada de indexação por erro
 ├── tests/                         # Testes unitários (Vitest)
