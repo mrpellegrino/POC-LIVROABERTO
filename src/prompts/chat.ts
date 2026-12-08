@@ -1,3 +1,4 @@
+import type { EvaluationMode } from '@/lib/types'
 import { loadAndRenderPrompt, loadPromptFile } from '@/prompts/loader'
 
 const DEFAULT_CHAT_CONTEXT =
@@ -7,12 +8,20 @@ export function buildChatSystemPrompt(
   bookTitulo: string,
   alunoNome: string,
   context: string,
+  mode: EvaluationMode = 'escrita',
 ): string {
-  return loadAndRenderPrompt('chat/avaliador-system.md', {
+  const basePrompt = loadAndRenderPrompt('chat/avaliador-system.md', {
     bookTitulo,
     alunoNome,
     context: context || DEFAULT_CHAT_CONTEXT,
   })
+
+  if (mode !== 'oral') {
+    return basePrompt
+  }
+
+  const oralGuidance = loadPromptFile('chat/orientacao-oral.md')
+  return `${basePrompt}\n\n${oralGuidance}`
 }
 
 export function getChatInitialMessage(): string {

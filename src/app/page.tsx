@@ -6,12 +6,14 @@ import { BookCard } from '@/components/book-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getBooks, createSession } from '@/app/actions'
-import type { Book } from '@/lib/types'
-import { ArrowRight, BookOpen, Sparkles } from 'lucide-react'
+import type { Book, EvaluationMode } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { ArrowRight, BookOpen, Mic, PenLine, Sparkles } from 'lucide-react'
 
 export default function HomePage() {
   const router = useRouter()
   const [alunoNome, setAlunoNome] = useState('')
+  const [evaluationMode, setEvaluationMode] = useState<EvaluationMode>('escrita')
   const [books, setBooks] = useState<Book[]>([])
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
   const [loadingBooks, setLoadingBooks] = useState(true)
@@ -57,7 +59,7 @@ export default function HomePage() {
       return
     }
 
-    router.push(`/chat?sessionId=${data.id}&bookId=${selectedBookId}`)
+    router.push(`/chat?sessionId=${data.id}&bookId=${selectedBookId}&mode=${evaluationMode}`)
   }
 
   return (
@@ -96,6 +98,59 @@ export default function HomePage() {
               value={alunoNome}
               onChange={event => setAlunoNome(event.target.value)}
             />
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-sm font-medium">Tipo de avaliacao</p>
+            <div
+              role="radiogroup"
+              aria-label="Tipo de avaliacao"
+              className="grid gap-3 sm:grid-cols-2"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={evaluationMode === 'escrita'}
+                onClick={() => setEvaluationMode('escrita')}
+                className={cn(
+                  'flex items-start gap-3 rounded-2xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md',
+                  evaluationMode === 'escrita' &&
+                    'border-primary bg-secondary/60 ring-2 ring-primary/20',
+                )}
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-primary">
+                  <PenLine className="size-4" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-primary">Escrita</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Converse digitando suas respostas no chat com o avaliador.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={evaluationMode === 'oral'}
+                onClick={() => setEvaluationMode('oral')}
+                className={cn(
+                  'flex items-start gap-3 rounded-2xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md',
+                  evaluationMode === 'oral' &&
+                    'border-primary bg-secondary/60 ring-2 ring-primary/20',
+                )}
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-primary">
+                  <Mic className="size-4" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-primary">Oral</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Ouca as perguntas em voz alta e responda falando pelo microfone.
+                  </p>
+                </div>
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">

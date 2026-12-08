@@ -37,25 +37,31 @@ O projeto é uma aplicação **fullstack monolítica em Next.js (App Router)** �
 │   └── diagnostico/               # Prompts de avaliação, parecer e guias de rubrica (.md)
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx               # Tela inicial do aluno (seleção de livro e início da sessão)
-│   │   ├── chat/page.tsx          # Entrevista de avaliação de leitura com IA
+│   │   ├── page.tsx               # Tela inicial do aluno (seleção de livro, tipo de avaliação e início)
+│   │   ├── chat/page.tsx          # Entrevista de avaliação de leitura com IA (escrita ou oral)
 │   │   ├── resultado/[sessionId]/ # Relatório final com notas, evidências e dicas de revisão
 │   │   ├── admin/page.tsx         # Painel do professor (livros, upload/retomada, rubrica, diagnósticos)
 │   │   ├── actions.ts             # Server Actions (listagens, criação de sessão, rubrica)
 │   │   └── api/
 │   │       ├── admin/livros/route.ts                  # GET / POST / DELETE de livros e indexação
 │   │       ├── admin/livros/[bookId]/retomar/route.ts # POST para retomar indexação interrompida
+│   │       ├── audio/speech/route.ts                  # POST síntese de voz (TTS) via OpenRouter
+│   │       ├── audio/transcriptions/route.ts          # POST transcrição de áudio (STT) via OpenRouter
 │   │       ├── chat/route.ts                          # Streaming do chat avaliativo com RAG
 │   │       └── diagnostico/route.ts                   # Geração e persistência do diagnóstico final
-│   ├── components/                # Componentes de interface (chat, book-card, score-bar, ui/)
+│   ├── components/                # Componentes de interface (chat, oral-evaluation, book-card, score-bar, ui/)
+│   ├── hooks/                     # Hooks React (use-voice-recorder com detecção de silêncio e timer)
 │   ├── lib/
 │   │   ├── db.ts                  # Pool de conexão PostgreSQL
+│   │   ├── openrouter.ts          # Configuração compartilhada da API e modelos OpenRouter
 │   │   ├── rag.ts                 # Chunking, embeddings em lote e indexação/retomada RAG
 │   │   ├── scoring.ts             # Cálculo ponderado pela rubrica e áreas de melhoria
 │   │   └── types.ts               # Tipagens compartilhadas
 │   ├── prompts/                   # Loader tipado e builders que carregam os arquivos em prompts/
 │   └── usecases/
-│       └── resume-book-indexing.usecase.ts # Caso de uso de retomada de indexação por erro
+│       ├── resume-book-indexing.usecase.ts # Caso de uso de retomada de indexação por erro
+│       ├── synthesize-speech.usecase.ts    # Caso de uso TTS (fish-audio/s3-pro:free)
+│       └── transcribe-audio.usecase.ts     # Caso de uso STT (fish-audio/transcribe-2-pro:free)
 ├── tests/                         # Testes unitários (Vitest)
 ├── docker-compose.yml             # PostgreSQL 16 + pgvector local
 └── nixpacks.toml                  # Configuração de build Node 22 para Dokploy / Nixpacks
@@ -78,6 +84,9 @@ cp .env.example .env.local
 | `OPENROUTER_BASE_URL` | Não | Base URL compatível com OpenAI (padrão: `https://openrouter.ai/api/v1`) |
 | `OPENROUTER_CHAT_MODEL` | Sim | Modelo usado no chat e diagnóstico (ex.: `nvidia/nemotron-3-ultra-550b-a55b:free`) |
 | `OPENROUTER_EMBEDDING_MODEL` | Sim | Modelo usado para embeddings RAG (ex.: `nvidia/nemotron-3.5-embed-8b:free`) |
+| `OPENROUTER_TTS_MODEL` | Não | Modelo de síntese de voz para avaliação oral (padrão: `fish-audio/s3-pro:free`) |
+| `OPENROUTER_STT_MODEL` | Não | Modelo de transcrição de voz para avaliação oral (padrão: `fish-audio/transcribe-2-pro:free`) |
+| `OPENROUTER_TTS_VOICE` | Não | ID nativo de voz do Fish Audio (opcional; omitir usa voz padrão do modelo) |
 | `EMBEDDING_DIM` | Não | Dimensão armazenada no `pgvector` (padrão: `768`, alinhado com `vector(768)` no SQL) |
 | `EMBEDDING_BATCH_SIZE` | Não | Quantidade de chunks enviados por requisição em lote (padrão: `24`) |
 | `EMBEDDING_BATCH_DELAY_MS` | Não | Pausa em ms entre lotes (padrão: `3500` para modelos `:free`, `0` para modelos pagos) |

@@ -20,6 +20,7 @@ const chatBodySchema = z.object({
   sessionId: z.string().uuid(),
   bookId: z.string().uuid(),
   messages: z.array(z.any()),
+  mode: z.enum(['escrita', 'oral']).optional().default('escrita'),
 })
 
 function extractMessageText(message: UIMessage): string {
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const { sessionId, bookId, messages } = parsed.data
+    const { sessionId, bookId, messages, mode } = parsed.data
     const uiMessages = messages as UIMessage[]
 
     let book: { titulo: string } | null
@@ -145,7 +146,7 @@ export async function POST(request: Request) {
 
     const result = streamText({
       model: getChatModel(),
-      system: buildChatSystemPrompt(book.titulo, session.aluno_nome, context),
+      system: buildChatSystemPrompt(book.titulo, session.aluno_nome, context, mode),
       messages: modelMessages,
       temperature: 0.4,
       maxRetries: 0,

@@ -61,6 +61,15 @@ describe('chat prompts', () => {
     expect(prompt).toContain('Voce e um avaliador de leitura para o livro "O Hobbit".')
     expect(prompt).toContain('cumprimente o aluno pelo nome: "Maria"')
     expect(prompt).toContain('Contexto nao disponivel')
+    expect(prompt).not.toContain('ORIENTACOES PARA AVALIACAO ORAL')
+    expect(prompt).not.toMatch(/\{\{.+?\}\}/)
+  })
+
+  it('appends oral guidance when evaluation mode is oral', () => {
+    const prompt = buildChatSystemPrompt('O Hobbit', 'Maria', '[Trecho 1]\nBilbo.', 'oral')
+
+    expect(prompt).toContain('ORIENTACOES PARA AVALIACAO ORAL:')
+    expect(prompt).toContain('transcricao automatica de audio')
     expect(prompt).not.toMatch(/\{\{.+?\}\}/)
   })
 

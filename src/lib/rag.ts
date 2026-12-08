@@ -1,6 +1,13 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { embed, embedMany } from 'ai'
 import { sql } from '@/lib/db'
+import {
+  cleanEnvValue,
+  getOpenRouterApiKey,
+  getOpenRouterBaseUrl,
+  getOpenRouterHeaders,
+  isOpenRouterApiKeyConfigured,
+} from '@/lib/openrouter'
 import { buildChatSystemPrompt } from '@/prompts'
 
 export type IndexProgressStage =
@@ -26,11 +33,6 @@ function toVectorLiteral(values: number[]): string {
 
 const TEST_CHAT_MODEL = 'test-chat-model'
 const TEST_EMBEDDING_MODEL = 'test-embedding-model'
-
-function cleanEnvValue(value: string | undefined) {
-  const normalized = value?.trim()
-  return normalized ? normalized : undefined
-}
 
 function chatModelId() {
   return cleanEnvValue(process.env.OPENROUTER_CHAT_MODEL) ?? TEST_CHAT_MODEL
@@ -128,32 +130,8 @@ export function formatAIErrorMessage(error: unknown) {
   return errorMessage(error, 'Erro inesperado ao chamar a IA.')
 }
 
-function openRouterApiKey() {
-  return cleanEnvValue(process.env.OPENROUTER_API_KEY)
-}
-
-function openRouterHeaders() {
-  const headers: Record<string, string> = {}
-  const referer = cleanEnvValue(process.env.OPENROUTER_HTTP_REFERER)
-  const title = cleanEnvValue(process.env.OPENROUTER_APP_NAME)
-
-  if (referer && !referer.includes('<')) {
-    headers['HTTP-Referer'] = referer
-  }
-
-  if (title && !title.includes('<')) {
-    headers['X-OpenRouter-Title'] = title
-  }
-
-  return headers
-}
-
 export function isOpenRouterConfigured() {
-  const normalized = openRouterApiKey() ?? ''
-  return Boolean(
-    normalized &&
-    !normalized.includes('<openrouter-api-key>'),
-  )
+  return isOpenRouterApiKeyConfigured()
 }
 
 export function isAIConfigured() {
@@ -178,9 +156,9 @@ export function assertAIConfigured() {
 function openRouterProvider() {
   return createOpenAICompatible({
     name: 'openrouter',
-    apiKey: openRouterApiKey(),
-    baseURL: cleanEnvValue(process.env.OPENROUTER_BASE_URL) ?? 'https://openrouter.ai/api/v1',
-    headers: openRouterHeaders(),
+    apiKey: getOpenRouterApiKey(),
+    baseURL: getOpenRouterBaseUrl(),
+    headers: getOpenRouterHeaders(),
     includeUsage: true,
     supportsStructuredOutputs: true,
   })

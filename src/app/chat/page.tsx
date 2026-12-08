@@ -1,12 +1,14 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ChatMessage } from '@/components/chat-message'
+import { OralEvaluation } from '@/components/oral-evaluation'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import type { EvaluationMode } from '@/lib/types'
 import { ArrowLeft, BookOpen, Check, Send, Sparkles } from 'lucide-react'
 
 const EVALUATION_DONE_TOKEN = '[AVALIACAO_CONCLUIDA]'
@@ -29,6 +31,7 @@ function ChatContent() {
   const searchParams = useSearchParams()
   const sessionId = searchParams.get('sessionId') ?? ''
   const bookId = searchParams.get('bookId') ?? ''
+  const mode: EvaluationMode = searchParams.get('mode') === 'oral' ? 'oral' : 'escrita'
   const initializedRef = useRef(false)
   const autoFinishTriggeredRef = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -41,6 +44,7 @@ function ChatContent() {
       body: {
         sessionId,
         bookId,
+        mode,
       },
     }),
   })
@@ -65,13 +69,7 @@ function ChatContent() {
     [messages],
   )
 
-  useEffect(() => {
-    if (!modelMarkedDone || autoFinishTriggeredRef.current) return
-    autoFinishTriggeredRef.current = true
-    void handleFinish()
-  }, [modelMarkedDone])
-
-  async function handleFinish() {
+  const handleFinish = useCallback(async () => {
     if (!sessionId) return
     setFinishError(null)
     setFinishing(true)
@@ -96,6 +94,30 @@ function ChatContent() {
 
     setFinishing(false)
     setFinishError('Nao foi possivel abrir o resultado.')
+  }, [router, sessionId])
+
+  useEffect(() => {
+    if (mode === 'oral' || !modelMarkedDone || autoFinishTriggeredRef.current) return
+    autoFinishTriggeredRef.current = true
+    void handleFinish()
+  }, [handleFinish, mode, modelMarkedDone])
+
+  if (mode === 'oral') {
+    return (
+      <OralEvaluation
+        messages={messages}
+        status={status}
+        error={error}
+        finishing={finishing}
+        finishError={finishError}
+        modelMarkedDone={modelMarkedDone}
+        extractMessageText={extractMessageText}
+        cleanAssistantText={cleanAssistantText}
+        onSendMessage={text => sendMessage({ text })}
+        onFinish={handleFinish}
+        onBack={() => router.back()}
+      />
+    )
   }
 
   return (

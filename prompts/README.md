@@ -6,6 +6,7 @@ Esta pasta centraliza todos os prompts e textos orientativos usados pela IA na a
 
 - `chat/` — Prompts da entrevista avaliativa com o aluno e das consultas RAG:
   - `avaliador-system.md`: system prompt principal do avaliador no chat.
+  - `orientacao-oral.md`: orientações complementares anexadas quando a avaliação está no modo oral (texto fluido para síntese de voz e tolerância à transcrição).
   - `mensagem-inicial.md`: mensagem sintética que dispara a abertura da entrevista.
   - `retrieval-com-historico.md`: consulta de recuperação RAG quando já há histórico.
   - `retrieval-inicial.md`: consulta de recuperação RAG para a primeira cena do livro.

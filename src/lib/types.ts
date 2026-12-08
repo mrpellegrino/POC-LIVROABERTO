@@ -1,3 +1,5 @@
+export type EvaluationMode = 'escrita' | 'oral'
+
 export type Book = {
   id: string
   titulo: string
